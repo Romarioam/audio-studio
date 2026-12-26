@@ -1,0 +1,191 @@
+name: Gerar Audio Studio
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Criar projeto
+        run: |
+          mkdir -p app/src/main/java/app/audio app/src/main/assets
+          cp index.html app/src/main/assets/
+          mkdir -p app/src/main/res/drawable-nodpi
+          cp icone.png app/src/main/res/drawable-nodpi/icone.png
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+              namespace 'app.audio'
+              compileSdk 35
+              defaultConfig { applicationId 'app.audio'; minSdk 29; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Audio Studio" android:icon="@drawable/icone" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".Main" android:exported="true" android:launchMode="singleTask"
+                  android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+                <intent-filter>
+                  <action android:name="android.intent.action.SEND"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
+                  <data android:mimeType="text/plain"/>
+                </intent-filter>
+                <intent-filter>
+                  <action android:name="android.intent.action.PROCESS_TEXT"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
+                  <data android:mimeType="text/plain"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/app/audio/Main.java <<'EOF'
+          package app.audio;
+          import android.app.Activity;
+          import android.content.*;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.*;
+          import android.provider.DocumentsContract.Document;
+          import android.util.Base64;
+          import android.webkit.*;
+          import java.io.*;
+          import java.util.*;
+          import org.json.JSONObject;
+
+          public class Main extends Activity {
+              WebView w;
+              SharedPreferences p;
+              boolean pronta;
+              final List<String> fila = new ArrayList<>();
+
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  p = getSharedPreferences("d", 0);
+                  w = new WebView(this);
+                  w.setFitsSystemWindows(true);
+                  setContentView(w);
+                  WebSettings s = w.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  w.setWebChromeClient(new WebChromeClient());
+                  w.setWebViewClient(new WebViewClient() {
+                      public void onPageFinished(WebView v, String u) { pronta = true; entregar(); }
+                  });
+                  w.addJavascriptInterface(new Ponte(), "App");
+                  try (InputStream in = getAssets().open("index.html")) {
+                      ByteArrayOutputStream o = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                      w.loadDataWithBaseURL("https://audio.app/", o.toString("UTF-8"), "text/html", "UTF-8", null);
+                  } catch (IOException e) { throw new RuntimeException(e); }
+                  receber(getIntent());
+              }
+
+              protected void onNewIntent(Intent i) { super.onNewIntent(i); receber(i); }
+
+              void receber(Intent i) {
+                  CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+                  if (t == null) t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                  if (t != null) { fila.add(t.toString()); entregar(); }
+              }
+
+              void entregar() {
+                  if (!pronta) return;
+                  for (String t : fila) w.evaluateJavascript("receber(" + JSONObject.quote(t) + ")", null);
+                  fila.clear();
+              }
+
+              protected void onActivityResult(int req, int res, Intent d) {
+                  if (res != RESULT_OK || d == null) return;
+                  Uri u = d.getData();
+                  getContentResolver().takePersistableUriPermission(u,
+                      Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                  p.edit().putString("pasta", u.toString()).apply();
+                  w.evaluateJavascript("atualizarBtnPasta()", null);
+              }
+
+              Uri arvore() { String s = p.getString("pasta", null); return s == null ? null : Uri.parse(s); }
+
+              Uri achar(String nome) {
+                  Uri t = arvore();
+                  Uri filhos = DocumentsContract.buildChildDocumentsUriUsingTree(t, DocumentsContract.getTreeDocumentId(t));
+                  try (Cursor c = getContentResolver().query(filhos,
+                          new String[]{Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                      while (c != null && c.moveToNext())
+                          if (nome.equals(c.getString(1))) return DocumentsContract.buildDocumentUriUsingTree(t, c.getString(0));
+                  }
+                  return null;
+              }
+
+              boolean gravar(Uri u, String dados) {
+                  try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
+                      o.write(Base64.decode(dados, Base64.DEFAULT));
+                      return true;
+                  } catch (Exception e) { return false; }
+              }
+
+              class Ponte {
+                  @JavascriptInterface public String pasta() {
+                      Uri t = arvore();
+                      if (t == null) return "";
+                      String id = DocumentsContract.getTreeDocumentId(t);
+                      return id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+                  }
+                  @JavascriptInterface public void escolher() {
+                      runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1));
+                  }
+                  @JavascriptInterface public boolean existe(String n) {
+                      try { return achar(n) != null; } catch (Exception e) { return false; }
+                  }
+                  @JavascriptInterface public boolean salvar(String n, String dados) {
+                      try {
+                          Uri u = achar(n);
+                          if (u == null) {
+                              Uri t = arvore();
+                              u = DocumentsContract.createDocument(getContentResolver(),
+                                  DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)),
+                                  "application/octet-stream", n);
+                          }
+                          return gravar(u, dados);
+                      } catch (Exception e) { return false; }
+                  }
+                  @JavascriptInterface public boolean baixar(String n, String dados) {
+                      ContentValues v = new ContentValues();
+                      v.put(MediaStore.Downloads.DISPLAY_NAME, n);
+                      Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                      return u != null && gravar(u, dados);
+                  }
+                  @JavascriptInterface public String ler() {
+                      ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+                      if (c == null || c.getItemCount() == 0) return "";
+                      CharSequence t = c.getItemAt(0).coerceToText(Main.this);
+                      return t == null ? "" : t.toString();
+                  }
+                  @JavascriptInterface public void copiar(String t) {
+                      getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("audio", t));
+                  }
+              }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
