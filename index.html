@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio Studio · Lote</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:wght@600&display=swap" rel="stylesheet">
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#0f0e0c;--surface:#1a1814;--border:#2e2b26;--accent:#e8c97a;--accent-dim:#a88d4a;--text:#f0ece4;--muted:#7a7568;--danger:#e87a7a;--success:#7ae8a8;--radius:10px}
+  body{background:var(--bg);color:var(--text);font-family:'DM Mono',monospace;min-height:100vh;padding:24px 16px 48px;max-width:600px;margin:0 auto}
+  header{margin-bottom:24px;padding-bottom:18px;border-bottom:1px solid var(--border)}
+  .logo{font-family:'Fraunces',serif;font-size:24px;font-weight:600;color:var(--accent)}
+  .subtitle{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;margin-top:3px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;margin-bottom:14px}
+  .card-label{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent-dim);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+  .card-label::after{content:'';flex:1;height:1px;background:var(--border)}
+  input[type=text],input[type=password],input[type=number],textarea,select{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:inherit;font-size:13px;padding:10px 12px;outline:none}
+  input:focus,textarea:focus,select:focus{border-color:var(--accent-dim)}
+  textarea{resize:vertical;min-height:160px;line-height:1.6}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .fl{font-size:11px;color:var(--muted);margin-bottom:6px}
+  .flex{display:flex;gap:8px;align-items:center}
+  .flex input{flex:1}
+  .btn-sm{background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--muted);font-family:inherit;font-size:11px;padding:0 12px;cursor:pointer;height:38px;white-space:nowrap}
+  .btn-sm:hover{color:var(--text);border-color:var(--accent-dim)}
+  .btn-sm:disabled{opacity:.4;cursor:not-allowed}
+  .btn-main{width:100%;background:var(--accent);border:none;border-radius:var(--radius);color:#0f0e0c;font-family:inherit;font-size:13px;font-weight:500;letter-spacing:.06em;padding:15px;cursor:pointer}
+  .btn-main:disabled{opacity:.4;cursor:not-allowed}
+  .btn-stop{background:transparent;border:1px solid var(--danger);color:var(--danger);margin-top:8px;display:none}
+  .tip{font-size:11px;color:var(--muted);line-height:1.6;margin-top:8px}
+  .vozes{max-height:230px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;margin-top:10px}
+  .voz{display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12px}
+  .voz:has(input:checked){border-color:var(--accent);background:rgba(232,201,122,.06)}
+  .voz input{accent-color:#e8c97a}
+  .voz small{color:var(--muted);font-size:10px}
+  .resumo{font-size:12px;color:var(--accent);line-height:1.7;padding:10px 12px;border:1px dashed var(--accent-dim);border-radius:6px;margin-top:12px}
+  .barra{height:6px;background:var(--bg);border-radius:3px;overflow:hidden;margin:10px 0 6px}
+  .barra>div{height:100%;width:0;background:var(--accent);transition:width .2s}
+  #log{max-height:220px;overflow-y:auto;font-size:11px;line-height:1.7;color:var(--muted)}
+  #log .ok{color:var(--success)} #log .err{color:var(--danger)}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Audio Studio · Lote</div>
+  <div class="subtitle">Várias frases × várias vozes, em um clique</div>
+</header>
+
+<div class="card">
+  <div class="card-label">API Key — ElevenLabs</div>
+  <div class="flex">
+    <input type="password" id="apiKey" placeholder="sk_xxxxxxxx" autocomplete="off"><button type="button" class="btn-sm" onclick="salvarChave(this)">💾 Salvar chave</button>
+    <button class="btn-sm" onclick="toggleKey(this)">mostrar</button>
+  </div>
+  <p class="tip">A chave fica salva só neste navegador (localStorage).</p>
+</div>
+
+<div class="card">
+  <div class="card-label">Colar frase</div>
+  <textarea id="capCaixa" oninput="caixaColar()" style="min-height:56px;height:56px;border-color:var(--accent-dim)" placeholder="Cole a frase copiada aqui. Ela vai para a lista sozinha e este campo se esvazia."></textarea>
+  <div class="tip" id="capStatus">Copie a frase, volte, toque neste campo e cole. Não precisa apertar Enter nem dar espaço.</div>
+  <div class="fl" style="margin-top:14px">Lista (uma por linha, editável)</div>
+  <textarea id="frases" placeholder="Hello, how are you?&#10;I would like a coffee.&#10;Where is the station?" oninput="atualizar()"></textarea>
+  <div class="row" style="margin-top:12px">
+    <div>
+      <div class="fl">Quantidade de frases a usar</div>
+      <input type="number" id="qtd" min="1" value="10" oninput="atualizar()">
+    </div>
+    <div>
+      <div class="fl">Quais frases</div>
+      <select id="ordem" onchange="atualizar()">
+        <option value="seq">As primeiras (em ordem)</option>
+        <option value="rand">Aleatórias</option>
+      </select>
+    </div>
+  </div>
+  <div class="tip" id="infoFrases"></div>
+</div>
+
+<div class="card">
+  <div class="card-label">Vozes</div>
+  <div class="flex">
+    <button class="btn-sm" onclick="carregarVozes()" id="btnVozes">carregar vozes</button>
+    <input type="text" id="filtro" placeholder="filtrar..." oninput="renderVozes()">
+    <button class="btn-sm" onclick="marcar(true)">todas</button>
+    <button class="btn-sm" onclick="marcar(false)">nenhuma</button>
+  </div>
+  <div class="tip" id="vozStatus"></div>
+  <div class="vozes" id="listaVozes"></div>
+
+  <div class="fl" style="margin-top:14px">Como distribuir as vozes</div>
+  <select id="distrib" onchange="atualizar()">
+    <option value="rr">Alternar vozes (1 áudio por frase, em rodízio)</option>
+    <option value="rand">Voz aleatória por frase (1 áudio por frase)</option>
+  </select>
+</div>
+
+<div class="card">
+  <div class="card-label">Configuração do áudio</div>
+  <div class="row">
+    <div>
+      <div class="fl">Modelo</div>
+      <select id="modelo" onchange="aoMudarModelo()">
+        <option value="eleven_v4" selected>Eleven v4 (mais expressivo)</option>
+        <option value="eleven_v3">Eleven v3 (expressivo)</option>
+        <option value="eleven_multilingual_v2">Multilingual v2 (mais natural)</option>
+        <option value="eleven_flash_v2_5">Flash v2.5 (mais rápido)</option>
+        <option value="eleven_turbo_v2_5">Turbo v2.5</option>
+      </select>
+      <div class="tip" id="modeloStatus" style="margin-top:4px"></div>
+    </div>
+    <div>
+      <div class="fl">Qualidade MP3</div>
+      <select id="quality">
+        <option value="mp3_22050_32">32 kbps</option>
+        <option value="mp3_44100_64" selected>64 kbps</option>
+        <option value="mp3_44100_128">128 kbps</option>
+      </select>
+    </div>
+  </div>
+  <div id="painelExpressivo" style="margin-top:12px">
+    <div class="fl">Expressividade (estabilidade)</div>
+    <select id="estabilidade">
+      <option value="0">Criativa — mais emoção e variação</option>
+      <option value="0.5" selected>Natural — equilibrada</option>
+      <option value="1">Robusta — mais fiel à voz</option>
+    </select>
+    <div class="fl" style="margin-top:10px">Audio tags (inserem no fim das frases, na posição do cursor)</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">
+      <button type="button" class="btn-sm" onclick="inserirTag('[excited]')">[excited]</button>
+      <button type="button" class="btn-sm" onclick="inserirTag('[whispers]')">[whispers]</button>
+      <button type="button" class="btn-sm" onclick="inserirTag('[sad]')">[sad]</button>
+      <button type="button" class="btn-sm" onclick="inserirTag('[laughs]')">[laughs]</button>
+      <button type="button" class="btn-sm" onclick="inserirTag('[sighs]')">[sighs]</button>
+      <button type="button" class="btn-sm" onclick="inserirTag('[curious]')">[curious]</button>
+    </div>
+    <p class="tip">As tags só funcionam nos modelos v3+. Elas entram no texto digitado, na linha onde o cursor estiver.</p>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <div>
+      <div class="fl">Compressão Opus (.webm)</div>
+      <select id="opus">
+        <option value="off">Sem (MP3 direto, rápido)</option>
+        <option value="16:16000">16 kbps</option>
+        <option value="24:24000" selected>24 kbps</option>
+        <option value="32:24000">32 kbps</option>
+        <option value="64:48000">64 kbps</option>
+      </select>
+    </div>
+    <div>
+      <div class="fl">Saída</div>
+      <select id="saida">
+        <option value="pasta" selected>Direto na pasta (AnkiDroid)</option>
+        <option value="zip">1 arquivo .zip</option>
+        <option value="solto">Downloads individuais</option>
+      </select>
+    </div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <div>
+      <div class="fl">Gerações simultâneas</div>
+      <select id="conc"><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
+    </div>
+    <div>
+      <div class="fl">Nome dos arquivos</div>
+      <select id="nomeModo">
+        <option value="curto" selected>Curto: el_data_001.mp3</option>
+        <option value="frase">Com a frase no nome</option>
+      </select>
+    </div>
+  </div>
+  <button class="btn-sm" id="btnPasta" onclick="escolherPasta()" style="width:100%;margin-top:10px">📁 Escolher pasta (collection.media)</button>
+  <p class="tip">Opus é gravado em tempo real: cada áudio leva a duração dele para comprimir. Para lotes grandes, prefira MP3.
+  O zip inclui <b>lista.txt</b> (frase + [sound:arquivo]) para importar no Anki.</p>
+  <div class="resumo" id="resumo"></div>
+</div>
+
+<button class="btn-main" id="btnIniciar" onclick="iniciar()">▶ Gerar lote</button>
+<button class="btn-main btn-stop" id="btnParar" onclick="parar=true">■ Parar</button>
+
+<div class="card" style="margin-top:14px;display:none" id="cardProg">
+  <div class="card-label">Progresso</div>
+  <div class="barra"><div id="barra"></div></div>
+  <div class="tip" id="progTxt" style="margin-top:0"></div>
+  <div id="log" style="margin-top:10px"></div>
+</div>
+
+<div class="card" id="cardRes" style="display:none;margin-top:14px">
+  <div class="card-label">Nomes para o campo de áudio</div>
+  <div class="row" style="margin-bottom:8px">
+    <button class="btn-sm" onclick="copiarTags()">📎 Copiar todas as tags</button>
+    <button class="btn-sm" onclick="copiarTsv()">📋 Copiar frase + tag</button>
+  </div>
+  <div class="row" style="margin-bottom:8px">
+    <div><div class="fl">Tipo de nota (opcional)</div><input type="text" id="tsvTipo" placeholder="ex.: Chagrin" onchange="try{localStorage.setItem('lote_tsvTipo',this.value)}catch(e){}"></div>
+    <div><div class="fl">Baralho (opcional)</div><input type="text" id="tsvBaralho" placeholder="ex.: Inglês" onchange="try{localStorage.setItem('lote_tsvBaralho',this.value)}catch(e){}"></div>
+  </div>
+  <button class="btn-sm" onclick="baixarTsv()" style="width:100%">⬇ Baixar lista.txt (importar no Anki)</button>
+  <p class="tip">Importar: no Anki/AnkiDroid, importe o lista.txt e, na tela de mapeamento, ajuste os campos: Front = coluna 1, Audio = coluna 2 e <b>Back (verso) = Nada</b>. O padrão do Anki põe a coluna 2 no Back e apaga o verso. Para preencher o áudio de notas que já existem, escolha atualizar notas existentes (a coluna 1 precisa ser igual ao primeiro campo da nota). Ao lado de cada frase há um bloco com a tag: toque nele para selecionar ou use "copiar".</p>
+  <div id="resLista" style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;margin-top:10px"></div>
+</div>
+
+<script>
+let vozes = [];          // {voice_id,name,labels}
+
+// ── Pasta persistente (ex.: collection.media do AnkiDroid) ──
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('loteDB',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function idbSet(k,v){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('h','readwrite');t.objectStore('h').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error);});}
+async function idbGet(k){const d=await idb();return new Promise((res,rej)=>{const q=d.transaction('h').objectStore('h').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>rej(q.error);});}
+async function escolherPasta(){
+  if(!('showDirectoryPicker' in window)){ alert('Este navegador não permite gravar em pasta (Chrome Android não suporta). Use o .zip e mova os arquivos para collection.media.'); return null; }
+  try{ const h=await window.showDirectoryPicker({id:'ankimedia',mode:'readwrite'}); await idbSet('pasta',h); atualizarBtnPasta(); return h; }catch(e){ return null; }
+}
+async function obterPasta(){
+  let h=await idbGet('pasta').catch(()=>null);
+  if(h){
+    let p=await h.queryPermission({mode:'readwrite'}).catch(()=>'prompt');
+    if(p!=='granted') p=await h.requestPermission({mode:'readwrite'}).catch(()=>'denied');
+    if(p==='granted') return h;
+  }
+  return await escolherPasta();
+}
+async function atualizarBtnPasta(){
+  const b=$('btnPasta'); if(!b) return;
+  const h=await idbGet('pasta').catch(()=>null);
+  b.textContent = h ? `📁 Pasta: ${h.name} (trocar)` : '📁 Escolher pasta (collection.media)';
+}
+let selecionadas = new Set();
+let parar = false;
+
+const $ = id => document.getElementById(id);
+
+function toggleKey(b){ const i=$('apiKey'); i.type = i.type==='password'?'text':'password'; b.textContent = i.type==='password'?'mostrar':'ocultar'; }
+
+// ── Persistência ──
+document.addEventListener('DOMContentLoaded', () => {
+  try {
+    $('apiKey').value = localStorage.getItem('lote_key') || '';
+    atualizarBtnPasta();
+    { const mo=localStorage.getItem('lote_modelo'); if(mo && [...$('modelo').options].some(o=>o.value===mo)) $('modelo').value=mo; }
+    $('frases').value = localStorage.getItem('lote_frases') || '';
+    $('tsvTipo').value = localStorage.getItem('lote_tsvTipo') || '';
+    $('tsvBaralho').value = localStorage.getItem('lote_tsvBaralho') || '';
+    const q = localStorage.getItem('lote_qtd'); if (q) $('qtd').value = q;
+    vozes = JSON.parse(localStorage.getItem('lote_vozes') || '[]');
+    selecionadas = new Set(JSON.parse(localStorage.getItem('lote_sel') || '[]'));
+  } catch(e){}
+  renderVozes(); aoMudarModelo();
+  if ($('apiKey').value.trim()) carregarVozes();
+});
+function salvar(){
+  try {
+    localStorage.setItem('lote_key', $('apiKey').value.trim());
+    localStorage.setItem('lote_frases', $('frases').value);
+    localStorage.setItem('lote_qtd', $('qtd').value);
+    localStorage.setItem('lote_vozes', JSON.stringify(vozes));
+    localStorage.setItem('lote_sel', JSON.stringify([...selecionadas]));
+  } catch(e){}
+}
+
+
+// ── Modelos (expressivos v3+ carregados da conta) ──
+function ehExpressivo(id){ return /^eleven_v\d+(_\d+)?(_turbo)?$/.test(id||''); }
+function numVersao(id){ const m=(id||'').match(/^eleven_v(\d+)(?:_(\d+))?/); return m?parseFloat(m[1]+'.'+(m[2]||'0')):0; }
+function limiteTexto(){
+  const id=$('modelo').value;
+  if(!ehExpressivo(id)) return 2500;
+  return numVersao(id)>=4?10000:5000;
+}
+function aoMudarModelo(){
+  $('painelExpressivo').style.display = ehExpressivo($('modelo').value)?'':'none';
+  try{ localStorage.setItem('lote_modelo',$('modelo').value); }catch(e){}
+  atualizar();
+}
+function inserirTag(tag){
+  const ta=$('frases');
+  const ini=ta.selectionStart ?? ta.value.length, fim=ta.selectionEnd ?? ini;
+  ta.value=ta.value.slice(0,ini)+tag+' '+ta.value.slice(fim);
+  ta.focus(); ta.selectionStart=ta.selectionEnd=ini+tag.length+1;
+  atualizar();
+}
+async function carregarModelos(apiKey){
+  const st=$('modeloStatus');
+  const msg=(c,t)=>{ st.style.color=c; st.textContent=t; };
+  try{
+    msg('var(--muted)','Buscando modelos...');
+    const res=await fetch('https://api.elevenlabs.io/v1/models',{headers:{'xi-api-key':apiKey}});
+    if(!res.ok){ msg('var(--accent)',`⚠ Não li os modelos (erro ${res.status}). Usando a lista padrão.`); return; }
+    const lista=(await res.json()).filter(m=>m.can_do_text_to_speech||(ehExpressivo(m.model_id)&&!/_turbo$/.test(m.model_id)));
+    if(!lista.length){ msg('var(--accent)','⚠ A conta não devolveu modelos. Usando a lista padrão.'); return; }
+    [['eleven_v4','Eleven v4'],['eleven_v3','Eleven v3']].forEach(([id,nome])=>{
+      if(!lista.some(m=>m.model_id===id)) lista.push({model_id:id,name:nome,can_do_text_to_speech:true});
+    });
+    const turbo=id=>/_turbo$/.test(id)?1:0;
+    lista.sort((a,b)=>numVersao(b.model_id)-numVersao(a.model_id)||turbo(a.model_id)-turbo(b.model_id)||a.name.localeCompare(b.name));
+    const topo=lista.find(m=>ehExpressivo(m.model_id));
+    const sel=$('modelo'), atual=sel.value;
+    sel.innerHTML=lista.map(m=>`<option value="${m.model_id}">${m.name}${topo&&m.model_id===topo.model_id?' (mais expressivo)':''}</option>`).join('');
+    sel.value=lista.some(m=>m.model_id===atual)?atual:(topo?topo.model_id:lista[0].model_id);
+    aoMudarModelo();
+    msg('var(--success)',`✓ ${lista.length} modelos carregados.`);
+  }catch(e){ console.warn(e); msg('var(--accent)','⚠ Falha ao buscar modelos. Usando a lista padrão.'); }
+}
+
+// ── Vozes (mesmo filtro do seu HTML: só as utilizáveis no plano Free) ──
+async function carregarVozes(){
+  const key = $('apiKey').value.trim();
+  const st = $('vozStatus');
+  if(!key){ st.textContent='⚠ Insira a API key.'; return; }
+  $('btnVozes').disabled = true; st.textContent='Buscando vozes...';
+  carregarModelos(key);
+  try{
+    const res = await fetch('https://api.elevenlabs.io/v1/voices',{headers:{'xi-api-key':key}});
+    if(!res.ok){ throw new Error(res.status===401?'API key inválida.':'Erro '+res.status); }
+    const data = await res.json();
+    vozes = (data.voices||[]).filter(v=>{
+      if(!v.voice_id || v.permission_on_resource==='disabled') return false;
+      if(v.sharing?.original_voice_id) return false;
+      if(v.category==='professional' && v.fine_tuning?.state!=='fine_tuned') return false;
+      return true;
+    }).map(v=>({voice_id:v.voice_id,name:v.name,labels:{accent:v.labels?.accent,gender:v.labels?.gender}}))
+      .sort((a,b)=>a.name.localeCompare(b.name));
+    st.style.color='var(--success)'; st.textContent=`✓ ${vozes.length} vozes disponíveis.`;
+    salvar(); renderVozes(); atualizar();
+  }catch(e){ st.style.color='var(--danger)'; st.textContent='✗ '+e.message; }
+  $('btnVozes').disabled=false;
+}
+function renderVozes(){
+  const q = $('filtro').value.toLowerCase();
+  $('listaVozes').innerHTML = vozes.filter(v=>v.name.toLowerCase().includes(q)).map(v=>{
+    const info=[v.labels.gender,v.labels.accent].filter(Boolean).join(' · ');
+    return `<label class="voz"><input type="checkbox" value="${v.voice_id}" ${selecionadas.has(v.voice_id)?'checked':''} onchange="toggleVoz(this)">
+      <span>${v.name} <small>${info}</small></span></label>`;
+  }).join('');
+}
+function toggleVoz(el){ el.checked?selecionadas.add(el.value):selecionadas.delete(el.value); salvar(); atualizar(); }
+function marcar(on){
+  const q=$('filtro').value.toLowerCase();
+  vozes.filter(v=>v.name.toLowerCase().includes(q)).forEach(v=> on?selecionadas.add(v.voice_id):selecionadas.delete(v.voice_id));
+  salvar(); renderVozes(); atualizar();
+}
+
+// ── Montagem do plano ──
+function listaFrases(){ return $('frases').value.split('\n').map(s=>s.trim()).filter(Boolean); }
+function embaralhar(a){ a=[...a]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+
+function montarPlano(){
+  let fr = listaFrases();
+  const n = Math.max(1, parseInt($('qtd').value)||1);
+  if($('ordem').value==='rand') fr = embaralhar(fr);
+  fr = fr.slice(0,n);
+  const vs = vozes.filter(v=>selecionadas.has(v.voice_id));
+  const modo = $('distrib').value;
+  const plano=[];
+  if(!vs.length) return plano;
+  fr.forEach((f,i)=>{
+    if(modo==='rr') plano.push({frase:f,voz:vs[i%vs.length]});
+    else plano.push({frase:f,voz:vs[Math.floor(Math.random()*vs.length)]});
+  });
+  return plano;
+}
+function atualizar(){
+  const total = listaFrases().length, n = parseInt($('qtd').value)||0;
+  $('infoFrases').textContent = `${total} frases digitadas` + (n>total?` — a quantidade pedida (${n}) é maior; vão ser usadas ${total}.`:'.');
+  const fr = Math.min(total,n), vs = selecionadas.size, modo=$('distrib').value;
+  const arquivos = vs?fr:0;
+  // estimativa de caracteres (para créditos)
+  const medio = total ? listaFrases().reduce((s,f)=>s+f.length,0)/total : 0;
+  $('resumo').innerHTML = `${fr} frases · ${vs} voz(es) marcada(s)<br>→ <b>${arquivos} áudios</b> · ~${Math.round(arquivos*medio).toLocaleString('pt-BR')} caracteres de crédito`;
+  salvar();
+}
+
+// ── Captura da área de transferência ──
+let capAtiva=false, capUltimo=null, capLendo=false, capTimer=null;
+function capMsg(t){ const e=$('capStatus'); if(e.textContent!==t) e.textContent=t; }
+async function permArea(){
+  try{ return (await navigator.permissions.query({name:'clipboard-read'})).state; }catch(e){ return 'indisponível'; }
+}
+async function diagArea(e){
+  const dica = (location.protocol==='file:'||location.protocol==='content:'||!window.isSecureContext)
+    ? ' O navegador não pede permissão para arquivo local: abra esta página por um endereço https (ex.: GitHub Pages).' : '';
+  return `Falha ao ler (${(e&&e.name)||'erro'}${e&&e.message?': '+e.message:''}). Protocolo: ${location.protocol} · contexto seguro: ${window.isSecureContext?'sim':'não'} · permissão: ${await permArea()}.${dica} Toque em qualquer lugar da página depois de copiar para tentar de novo.`;
+}
+async function lerArea(manual,gesto){
+  if(capLendo) return;
+  if(!manual && !gesto && !(document.visibilityState==='visible' && document.hasFocus())) return;
+  capLendo=true;
+  try{
+    if(!navigator.clipboard||!navigator.clipboard.readText) throw {name:'SemSuporte',message:'navigator.clipboard.readText não existe aqui'};
+    const t=((await navigator.clipboard.readText())||'').trim();
+    if(!t){ if(manual) capMsg('Área de transferência vazia.'); return; }
+    if(!manual && t===capUltimo) return;
+    capUltimo=t;
+    const linhas=t.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const ta=$('frases');
+    ta.value=ta.value.replace(/\s+$/,'')+(ta.value.trim()?'\n':'')+linhas.join('\n')+'\n';
+    ta.scrollTop=ta.scrollHeight;
+    atualizar();
+    capMsg(`+${linhas.length} capturada(s): "${linhas[0].slice(0,40)}${linhas[0].length>40?'…':''}" — total ${listaFrases().length}.`);
+  }catch(e){
+    if(manual||gesto||capAtiva) capMsg(await diagArea(e));
+  }finally{ capLendo=false; }
+}
+async function toggleCaptura(){
+  const btn=$('btnCap');
+  if(!capAtiva && (location.protocol==='content:'||location.protocol==='file:')){
+    capMsg('Neste modo (arquivo local) o navegador não deixa ler a área de transferência sozinho. Use a caixa de colar acima: ela fica aberta e cada colagem vira uma frase.');
+    return;
+  }
+  if(capAtiva){
+    capAtiva=false; clearInterval(capTimer); capTimer=null;
+    btn.textContent='captura automática: OFF'; capMsg('Captura desligada.'); return;
+  }
+  capAtiva=true;
+  btn.textContent='captura automática: ON';
+  capMsg('Captura ligada. Copie um texto e volte aqui; se não entrar sozinho, toque em qualquer lugar da página.');
+  // o clique é o gesto que faz o navegador mostrar o aviso de permissão, quando ele existe
+  try{
+    if(!navigator.clipboard||!navigator.clipboard.readText) throw {name:'SemSuporte',message:'navigator.clipboard.readText não existe aqui'};
+    capUltimo=((await navigator.clipboard.readText())||'').trim();
+  }catch(e){ capMsg(await diagArea(e)); }
+  capTimer=setInterval(()=>lerArea(false,false),700);
+}
+window.addEventListener('focus',()=>{ if(capAtiva) lerArea(false,false); });
+window.addEventListener('pageshow',()=>{ if(capAtiva) lerArea(false,false); });
+document.addEventListener('visibilitychange',()=>{ if(capAtiva&&document.visibilityState==='visible') lerArea(false,false); });
+// qualquer toque conta como gesto do usuário: o navegador pode liberar (ou perguntar) só nesse momento
+document.addEventListener('pointerdown',()=>{ if(capAtiva) lerArea(false,true); },true);
+try{ navigator.clipboard.addEventListener('clipboardchange',()=>{ if(capAtiva) lerArea(false,false); }); }catch(e){}
+
+// Caixa de colar: funciona em qualquer modo, sem permissão
+let caixaTimer=null;
+function caixaColar(){
+  clearTimeout(caixaTimer);
+  caixaTimer=setTimeout(()=>{
+    const cx=$('capCaixa'), t=cx.value.trim();
+    if(!t) return;
+    cx.value='';
+    const linhas=t.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const ta=$('frases');
+    ta.value=ta.value.replace(/\s+$/,'')+(ta.value.trim()?'\n':'')+linhas.join('\n')+'\n';
+    ta.scrollTop=ta.scrollHeight;
+    atualizar();
+    capMsg(`+${linhas.length} adicionada(s): "${linhas[0].slice(0,40)}${linhas[0].length>40?'…':''}" — total ${listaFrases().length}.`);
+  },250);
+}
+
+// ── Utilidades ──
+function limpar(s){ return (s||'').replace(/[^a-zA-Z0-9À-ÿ\s]/g,' ').replace(/\s+/g,'_').replace(/^_+|_+$/g,'').toLowerCase(); }
+
+function log(msg,cls){ const d=document.createElement('div'); if(cls)d.className=cls; d.textContent=msg; $('log').prepend(d); }
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+
+async function gerarUm(key,frase,voiceId){
+  for(let tent=0;tent<4;tent++){
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,{
+      method:'POST',
+      headers:{'xi-api-key':key,'Content-Type':'application/json'},
+      body:JSON.stringify({text:frase,model_id:$('modelo').value,output_format:$('quality').value,
+        voice_settings:ehExpressivo($('modelo').value)?{stability:parseFloat($('estabilidade').value)}:{stability:0.5,similarity_boost:0.75}})
+    });
+    if(res.ok) return await res.blob();
+    if(res.status===429 && tent<3){ await sleep(2500*(tent+1)); continue; } // limite de concorrência
+    const err = await res.json().catch(()=>({}));
+    let msg = err?.detail?.message || `Erro ${res.status}`;
+    if(res.status===401) msg='API key inválida.';
+    const e = new Error(msg); e.status=res.status; throw e;
+  }
+}
+
+// ── Opus (mesma técnica do seu HTML) ──
+async function comprimirOpus(blob,kbps,rate){
+  const buf = await blob.arrayBuffer();
+  const dctx = new AudioContext(); const dec = await dctx.decodeAudioData(buf); await dctx.close();
+  const off = new OfflineAudioContext(1,Math.ceil(dec.length*rate/dec.sampleRate),rate);
+  const s = off.createBufferSource(); s.buffer=dec; s.connect(off.destination); s.start(0);
+  const rs = await off.startRendering();
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus'
+             : MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')?'audio/ogg;codecs=opus':null;
+  if(!mime) throw new Error('Opus não suportado neste navegador');
+  const pctx = new AudioContext({sampleRate:rs.sampleRate});
+  const pb = pctx.createBuffer(1,rs.length,rs.sampleRate); pb.copyToChannel(rs.getChannelData(0),0);
+  const dest = pctx.createMediaStreamDestination();
+  const src = pctx.createBufferSource(); src.buffer=pb; src.connect(dest);
+  return new Promise((resolve,reject)=>{
+    const rec = new MediaRecorder(dest.stream,{mimeType:mime,audioBitsPerSecond:kbps*1000});
+    const ch=[]; rec.ondataavailable=e=>{if(e.data.size)ch.push(e.data)};
+    rec.onstop=()=>{pctx.close();resolve(new Blob(ch,{type:mime}))};
+    rec.onerror=e=>{pctx.close();reject(e.error)};
+    rec.start(); src.start(0); src.onended=()=>rec.stop();
+  });
+}
+
+// ── ZIP (sem compressão, sem bibliotecas) ──
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=CRC[(c^u8[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;}
+function montarZip(arquivos){ // [{nome,dados:Uint8Array}]
+  const enc=new TextEncoder(), partes=[], central=[]; let offset=0;
+  const now=new Date();
+  const dosTime=(now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1);
+  const dosDate=((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate();
+  for(const f of arquivos){
+    const nome=enc.encode(f.nome), crc=crc32(f.dados), sz=f.dados.length;
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true); lh.setUint16(8,0,true);
+    lh.setUint16(10,dosTime,true); lh.setUint16(12,dosDate,true); lh.setUint32(14,crc,true);
+    lh.setUint32(18,sz,true); lh.setUint32(22,sz,true); lh.setUint16(26,nome.length,true); lh.setUint16(28,0,true);
+    partes.push(new Uint8Array(lh.buffer),nome,f.dados);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true);
+    ch.setUint16(10,0,true); ch.setUint16(12,dosTime,true); ch.setUint16(14,dosDate,true); ch.setUint32(16,crc,true);
+    ch.setUint32(20,sz,true); ch.setUint32(24,sz,true); ch.setUint16(28,nome.length,true);
+    ch.setUint32(42,offset,true);
+    central.push(new Uint8Array(ch.buffer),nome);
+    offset+=30+nome.length+sz;
+  }
+  const cdSize=central.reduce((s,p)=>s+p.length,0);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,arquivos.length,true); end.setUint16(10,arquivos.length,true);
+  end.setUint32(12,cdSize,true); end.setUint32(16,offset,true);
+  return new Blob([...partes,...central,new Uint8Array(end.buffer)],{type:'application/zip'});
+}
+function baixarBlob(blob,nome){
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nome;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);
+}
+
+// ── Execução (pool paralelo + tela acordada) ──
+let wakeLock=null, executando=false, resultados=[];
+async function manterAcordado(on){
+  try{
+    if(on && 'wakeLock' in navigator) wakeLock=await navigator.wakeLock.request('screen');
+    else if(wakeLock){ await wakeLock.release(); wakeLock=null; }
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&executando) manterAcordado(true); });
+window.addEventListener('beforeunload',e=>{ if(executando){ e.preventDefault(); e.returnValue=''; } });
+
+// Id de lote estritamente crescente (milissegundos): dois lotes nunca recebem o mesmo valor neste navegador
+function novoStamp(){
+  let ultimo=0;
+  try{ ultimo=parseInt(localStorage.getItem('lote_ultimoStamp'))||0; }catch(e){}
+  const t=Math.max(Date.now(),ultimo+1);
+  try{ localStorage.setItem('lote_ultimoStamp',String(t)); }catch(e){}
+  return new Date(t).toISOString().slice(2,23).replace(/[-:T.]/g,'');
+}
+// Na pasta: se já existir um arquivo com o nome, acrescenta _2, _3... até achar um livre (nunca sobrescreve)
+async function nomeLivre(nome){
+  const dot=nome.lastIndexOf('.'), base=nome.slice(0,dot), ext=nome.slice(dot);
+  let n=nome, k=1;
+  while(true){
+    try{ await pasta.getFileHandle(n); k++; n=`${base}_${k}${ext}`; }
+    catch(e){ return n; } // qualquer erro = não consegui confirmar que existe: segue com o nome (a gravação em si acusa se houver problema real)
+  }
+}
+function nomeArq(i,total,frase,voz,ext,stamp){
+  const pad=String(i+1).padStart(Math.max(3,String(total).length),'0');
+  if($('nomeModo').value==='curto') return `el_${stamp}_${pad}.${ext}`;
+  return `${pad}_${limpar(frase.slice(0,40))}__${limpar(voz)}_${stamp}.${ext}`;
+}
+
+async function iniciar(){
+  const key=$('apiKey').value.trim();
+  if(!key){ alert('Insira a API key.'); return; }
+  const plano=montarPlano();
+  if(!plano.length){ alert('Cadastre frases e marque ao menos uma voz.'); return; }
+  const limite = limiteTexto();
+  const longas = plano.filter(p=>p.frase.length>limite).length;
+  if(longas && !confirm(`${longas} frase(s) passam de ${limite} caracteres e vão falhar. Continuar?`)) return;
+  if(!confirm(`Gerar ${plano.length} áudios? Isso consome créditos da sua conta.`)) return;
+
+  let pasta=null;
+  const modoSaida=$('saida').value;
+  if(modoSaida==='pasta'){ pasta=await obterPasta(); if(!pasta) return; }
+
+  salvar(); parar=false; executando=true; await manterAcordado(true);
+  $('btnIniciar').disabled=true; $('btnParar').style.display='block';
+  $('cardProg').style.display='block'; $('cardRes').style.display='none';
+  $('log').innerHTML=''; $('barra').style.width='0%';
+
+  const opus=$('opus').value;
+  let conc=parseInt($('conc').value)||3;
+  const stamp=novoStamp();
+  const out=new Array(plano.length);
+  let prox=0, concl=0, feitos=0, falhas=0, abortar=false;
+
+  async function worker(){
+    while(!abortar && !parar){
+      const i=prox++; if(i>=plano.length) return;
+      const {frase,voz}=plano[i];
+      try{
+        let blob=await gerarUm(key,frase,voz.voice_id), ext='mp3';
+        if(opus!=='off'){
+          const [kbps,hz]=opus.split(':').map(Number);
+          blob=await comprimirOpus(blob,kbps,hz);
+          ext=blob.type.includes('ogg')?'ogg':'webm';
+        }
+        let nome=nomeArq(i,plano.length,frase,voz.name,ext,stamp);
+        let dados=null;
+        if(pasta){
+          nome=await nomeLivre(nome);
+          const fh=await pasta.getFileHandle(nome,{create:true});
+          const w=await fh.createWritable(); await w.write(blob); await w.close();
+        } else if(modoSaida==='solto'){
+          baixarBlob(blob,nome);
+        } else {
+          dados=new Uint8Array(await blob.arrayBuffer());
+        }
+        out[i]={frase,voz:voz.name,nome,dados};
+        feitos++; log(`✓ ${nome} · ${voz.name} (${(blob.size/1024).toFixed(0)} KB)`,'ok');
+      }catch(e){
+        falhas++; log(`✗ "${frase.slice(0,30)}" / ${voz.name}: ${e.message}`,'err');
+        if(e.status===401 || /quota|credit/i.test(e.message)){ abortar=true; log('Parando: problema de chave/créditos.','err'); }
+      }
+      concl++;
+      $('barra').style.width=(concl/plano.length*100)+'%';
+      $('progTxt').textContent=`${concl}/${plano.length} · ${feitos} ok · ${falhas} falhas`;
+    }
+  }
+  await Promise.all(Array.from({length:conc},worker));
+  if(parar) log('■ Interrompido pelo usuário.','err');
+
+  resultados=out.filter(Boolean).map(({frase,voz,nome})=>({frase,voz,nome}));
+  const tsvBytes=new TextEncoder().encode(tsvTexto());
+  if(modoSaida==='zip' && out.some(Boolean)){
+    const arqs=out.filter(Boolean).map(o=>({nome:o.nome,dados:o.dados}));
+    arqs.push({nome:'lista.txt',dados:tsvBytes});
+    baixarBlob(montarZip(arqs),`lote_${stamp}.zip`);
+  } else if(pasta){
+    try{ const fh=await pasta.getFileHandle(await nomeLivre(`lista_${stamp}.txt`),{create:true}); const w=await fh.createWritable(); await w.write(tsvBytes); await w.close(); }catch(e){}
+  }
+
+  $('progTxt').textContent=`Concluído: ${feitos} gerados, ${falhas} falhas.`;
+  renderResultados();
+  executando=false; await manterAcordado(false);
+  $('btnIniciar').disabled=false; $('btnParar').style.display='none';
+}
+
+// ── Nomes / tags para o Anki ──
+const tagDe=r=>`[sound:${r.nome}]`;
+function tsvTexto(){
+  const tipo=$('tsvTipo').value.trim(), bar=$('tsvBaralho').value.trim();
+  const cab = '#separator:tab\n#html:true\n'+(tipo?`#notetype:${tipo}\n`:'')+(bar?`#deck:${bar}\n`:'');
+  return cab+resultados.map(r=>`${r.frase.replace(/[\t\n]/g,' ')}\t${tagDe(r)}`).join('\n');
+}
+async function copiarTxt(t,msg){
+  let ok=false;
+  try{ await navigator.clipboard.writeText(t); ok=true; }
+  catch(e){ try{ const ta=document.createElement('textarea'); ta.value=t; ta.style.cssText='position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); ok=document.execCommand('copy'); ta.remove(); }catch(_){} }
+  $('progTxt').textContent = ok ? `✓ ${msg}` : '✗ Não consegui copiar (permissão do navegador).';
+}
+function copiarTags(){ copiarTxt(resultados.map(tagDe).join('\n'),`${resultados.length} tags copiadas (uma por linha).`); }
+function copiarTsv(){ copiarTxt(tsvTexto(),'Frase + tag copiadas.'); }
+function baixarTsv(){ baixarBlob(new Blob([tsvTexto()],{type:'text/plain'}),'lista.txt'); }
+function renderResultados(){
+  if(!resultados.length) return;
+  $('cardRes').style.display='block';
+  const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  $('resLista').innerHTML=resultados.map((r,i)=>
+    `<div style="display:flex;gap:10px;align-items:stretch;flex-wrap:wrap;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px">
+      <div style="flex:1 1 180px;min-width:0">
+        <div style="font-size:12px;color:var(--text);line-height:1.5">${esc(r.frase)}</div>
+        <div style="font-size:10px;color:var(--muted);margin-top:2px">${esc(r.voz)}</div>
+      </div>
+      <div style="flex:1 1 180px;min-width:0;display:flex;gap:6px;align-items:center">
+        <input type="text" readonly value="${esc(tagDe(r))}" onclick="this.select()"
+          style="flex:1;min-width:0;font-size:11px;color:var(--accent);padding:8px 10px">
+        <button class="btn-sm" onclick="copiarUma(${i})">copiar</button>
+      </div>
+    </div>`).join('');
+}
+function copiarUma(i){ copiarTxt(tagDe(resultados[i]),`Copiado: ${tagDe(resultados[i])}`); }
+</script>
+<script>
+function salvarChave(b){const k=$('apiKey').value.trim();localStorage.setItem('lote_key',k);b.textContent=k?'✔ Chave salva':'Chave apagada';if(k)carregarVozes();}
+if(window.App){
+ const b64=d=>new Promise(r=>{new Response(d).blob().then(x=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]||'');f.readAsDataURL(x);});});
+ const handle=()=>({name:App.pasta(),async getFileHandle(n,o){
+  if(!(o&&o.create)&&!App.existe(n))throw new Error('NotFound');
+  return{async createWritable(){const p=[];return{async write(d){p.push(d)},async close(){if(!App.salvar(n,await b64(new Blob(p))))throw new Error('Falha ao gravar '+n)}}}};}});
+ window.atualizarBtnPasta=async()=>{const n=App.pasta();$('btnPasta').textContent=n?`📁 Pasta: ${n} (trocar)`:'📁 Escolher pasta (collection.media)';};
+ window.escolherPasta=async()=>{App.escolher();return null;};
+ window.obterPasta=async()=>{if(App.pasta())return handle();alert('Escolha a pasta e toque em Gerar de novo.');App.escolher();return null;};
+ window.baixarBlob=async(blob,n)=>alert(App.baixar(n,await b64(blob))?'Salvo em Downloads: '+n:'Falha ao salvar '+n);
+ Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>App.ler(),writeText:async t=>App.copiar(t),addEventListener(){}}});
+ window.receber=t=>{const a=$('frases');a.value=(a.value.trim()?a.value.replace(/\s+$/,'')+'\n':'')+t.trim()+'\n';atualizar();};
+ atualizarBtnPasta();
+}
+</script>
+</body>
+</html>
