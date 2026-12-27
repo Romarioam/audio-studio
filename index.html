@@ -201,6 +201,241 @@
   <div id="resLista" style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;margin-top:10px"></div>
 </div>
 
+<details style="margin:16px 0"><summary>🖼 Converter imagens</summary><style>#modoImagem .quality-pill{display:inline-block;margin:4px;padding:8px;border:1px solid #888;border-radius:10px}#imgDropZone{border:2px dashed #888;border-radius:12px;padding:16px;text-align:center}</style><div id="modoImagem">
+
+  <div class="card">
+    <div class="card-label">Imagens</div>
+    <div id="imgDropZone"
+      style="border:2px dashed var(--border); border-radius:8px; padding:28px 16px; text-align:center; cursor:pointer; transition:border-color 0.2s;"
+      onclick="document.getElementById('imgFileInput').click()"
+      ondragover="event.preventDefault();this.style.borderColor='var(--accent)'"
+      ondragleave="this.style.borderColor='var(--border)'"
+      ondrop="imgHandleDrop(event)">
+      <div style="font-size:24px; margin-bottom:8px;">🖼</div>
+      <div style="font-size:13px; color:var(--text); margin-bottom:4px;">Clique ou arraste as imagens aqui</div>
+      <div style="font-size:11px; color:var(--muted);">JPG, PNG, WEBP, GIF · vários de uma vez</div>
+    </div>
+    <input type="file" id="imgFileInput" accept="image/*" multiple style="display:none" onchange="imgCarregarArquivos(this.files)">
+    <div id="imgListaArquivos" style="margin-top:10px; display:flex; flex-direction:column; gap:6px;"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-label">Alvo de tamanho</div>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px">
+      <label class="quality-pill">
+        <input type="radio" name="imgTarget" value="5">
+        <div class="pill-name">5 KB</div>
+        <div class="pill-desc">ultra leve</div>
+      </label>
+      <label class="quality-pill">
+        <input type="radio" name="imgTarget" value="10" checked>
+        <div class="pill-name">10 KB</div>
+        <div class="pill-desc">recomendado</div>
+      </label>
+      <label class="quality-pill">
+        <input type="radio" name="imgTarget" value="20">
+        <div class="pill-name">20 KB</div>
+        <div class="pill-desc">equilibrado</div>
+      </label>
+      <label class="quality-pill">
+        <input type="radio" name="imgTarget" value="50">
+        <div class="pill-name">50 KB</div>
+        <div class="pill-desc">boa qualidade</div>
+      </label>
+      <label class="quality-pill">
+        <input type="radio" name="imgTarget" value="100">
+        <div class="pill-name">100 KB</div>
+        <div class="pill-desc">alta qualidade</div>
+      </label>
+      <label class="quality-pill" id="imgCustomPill" style="cursor:default;">
+        <input type="radio" name="imgTarget" value="custom" id="imgCustomRadio">
+        <div class="pill-name" style="display:flex;align-items:center;justify-content:center;gap:4px;">
+          <input type="number" id="imgCustomVal" min="1" max="10000" value="15"
+            style="width:46px;background:transparent;border:none;color:var(--accent);font-family:'DM Mono',monospace;font-size:12px;font-weight:500;text-align:center;outline:none;padding:0;"
+            onclick="event.stopPropagation();document.getElementById('imgCustomRadio').checked=true;"
+            oninput="document.getElementById('imgCustomRadio').checked=true;">
+          <span style="font-size:11px;color:var(--muted);">KB</span>
+        </div>
+        <div class="pill-desc">personalizado</div>
+      </label>
+    </div>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <div class="field-label">Formato de saída</div>
+      <select id="imgFormat" style="flex:1; font-size:12px; padding:8px 10px;">
+        <option value="webp">WebP (melhor compressão)</option>
+        <option value="jpeg">JPEG</option>
+        <option value="png">PNG</option>
+      </select>
+    </div>
+  </div>
+
+  <button class="btn-generate" id="btnComprimirImg" onclick="imgComprimirTodos()" disabled>🖼 Comprimir e baixar todas</button>
+  <div id="imgStatus" style="margin-top:12px; display:none; flex-direction:column; gap:6px;"></div>
+
+</div></details>
+<script>
+let imgFila = [];
+
+  function imgHandleDrop(e) {
+    e.preventDefault();
+    document.getElementById('imgDropZone').style.borderColor = 'var(--border)';
+    imgCarregarArquivos(e.dataTransfer.files);
+  }
+
+  function imgCarregarArquivos(files) {
+    if (!files || files.length === 0) return;
+    const novos = Array.from(files).filter(f => f.type.startsWith('image/'));
+    novos.forEach(f => imgFila.push({ file: f }));
+    imgRenderizarLista();
+    document.getElementById('btnComprimirImg').disabled = imgFila.length === 0;
+  }
+
+  function imgRenderizarLista() {
+    const lista = document.getElementById('imgListaArquivos');
+    if (imgFila.length === 0) { lista.innerHTML = ''; return; }
+    lista.innerHTML = imgFila.map((item, i) => {
+      const kb = (item.file.size / 1024).toFixed(1);
+      const num = String(i + 1).padStart(imgFila.length > 9 ? 2 : 1, '0');
+      return `<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;">
+        <span style="font-size:11px;color:var(--accent);min-width:22px;font-weight:500;">${num}</span>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:12px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.file.name}</div>
+          <div style="font-size:10px;color:var(--muted);">${kb} KB</div>
+        </div>
+        <span id="imgst_${i}" style="font-size:10px;color:var(--muted);white-space:nowrap;"></span>
+        <button onclick="imgRemover(${i})" style="background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:0 2px;line-height:1;" title="Remover">×</button>
+      </div>`;
+    }).join('');
+  }
+
+  function imgRemover(i) {
+    imgFila.splice(i, 1);
+    imgRenderizarLista();
+    document.getElementById('btnComprimirImg').disabled = imgFila.length === 0;
+  }
+
+  function imgGetTarget() {
+    const sel = document.querySelector('input[name="imgTarget"]:checked');
+    if (!sel) return 10;
+    if (sel.value === 'custom') {
+      const v = parseInt(document.getElementById('imgCustomVal').value);
+      return isNaN(v) || v < 1 ? 10 : v;
+    }
+    return parseInt(sel.value);
+  }
+
+  async function imgComprimir(file, targetKB, format) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const canvas = document.createElement('canvas');
+        const mimeType = format === 'webp' ? 'image/webp' : format === 'jpeg' ? 'image/jpeg' : 'image/png';
+
+        let w = img.naturalWidth;
+        let h = img.naturalHeight;
+
+        // Se PNG e sem compressão lossy, tenta reduzir dimensões
+        const targetBytes = targetKB * 1024;
+
+        const tryEncode = (width, height, quality) => {
+          canvas.width  = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, width, height);
+          if (format === 'jpeg') {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, width, height);
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          return new Promise(res => canvas.toBlob(blob => res(blob), mimeType, quality));
+        };
+
+        const bsearchQuality = async (width, height) => {
+          if (format === 'png') {
+            // PNG é lossless; só reduz dimensão
+            const blob = await tryEncode(width, height, 1);
+            return blob;
+          }
+          // Binary search na qualidade
+          let lo = 0.01, hi = 0.99, best = null;
+          for (let iter = 0; iter < 14; iter++) {
+            const mid = (lo + hi) / 2;
+            const blob = await tryEncode(width, height, mid);
+            if (blob.size <= targetBytes) {
+              best = blob;
+              lo = mid;
+            } else {
+              hi = mid;
+            }
+            if (hi - lo < 0.005) break;
+          }
+          // Se ainda > target, retorna a melhor encontrada (menor qualidade)
+          if (!best) best = await tryEncode(width, height, lo);
+          return best;
+        };
+
+        const run = async () => {
+          // Tenta na dimensão original primeiro
+          let blob = await bsearchQuality(w, h);
+          if (blob.size <= targetBytes) { resolve(blob); return; }
+
+          // Se ainda grande, reduz dimensões iterativamente
+          let scale = 0.9;
+          while (scale >= 0.1) {
+            const nw = Math.max(1, Math.round(w * scale));
+            const nh = Math.max(1, Math.round(h * scale));
+            blob = await bsearchQuality(nw, nh);
+            if (blob.size <= targetBytes) { resolve(blob); return; }
+            scale -= 0.1;
+          }
+          // Retorna a mais comprimida possível mesmo que não atinja o alvo
+          resolve(blob);
+        };
+
+        run().catch(reject);
+      };
+      img.onerror = () => reject(new Error('Não foi possível carregar a imagem'));
+      img.src = url;
+    });
+  }
+
+  async function imgComprimirTodos() {
+    if (imgFila.length === 0) return;
+    const targetKB = imgGetTarget();
+    const format   = document.getElementById('imgFormat').value;
+    const ext      = format === 'jpeg' ? 'jpg' : format;
+    const btn      = document.getElementById('btnComprimirImg');
+    btn.disabled   = true;
+    btn.textContent = '⏳ Processando...';
+
+    for (let i = 0; i < imgFila.length; i++) {
+      const item     = imgFila[i];
+      const stEl     = document.getElementById(`imgst_${i}`);
+      if (stEl) { stEl.style.color = 'var(--accent)'; stEl.textContent = '⏳'; }
+
+      try {
+        const blob = await imgComprimir(item.file, targetKB, format);
+        const baseName = item.file.name.replace(/\.[^.]+$/, '');
+        const kb   = (blob.size / 1024).toFixed(1);
+        const nomeImg=`${baseName}_${kb}kb.${ext}`;
+        if(window.App){const d=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(blob);});if(!App.baixar(nomeImg,d))throw new Error('Falha ao salvar');}
+        else baixarBlob(blob,nomeImg);
+
+        const cor = blob.size <= targetKB * 1024 ? 'var(--success)' : 'var(--accent)';
+        if (stEl) { stEl.style.color = cor; stEl.textContent = `✓ ${kb} KB`; }
+        await new Promise(r => setTimeout(r, 600));
+      } catch (e) {
+        if (stEl) { stEl.style.color = 'var(--danger)'; stEl.textContent = '✗ erro'; }
+        console.error(item.file.name, e);
+      }
+    }
+
+    btn.disabled = false;
+    btn.textContent = '🖼 Comprimir e baixar todas';
+  }
+</script>
 <script>
 let vozes = [];          // {voice_id,name,labels}
 
@@ -572,7 +807,7 @@ async function iniciar(){
   if(!confirm(`Gerar ${plano.length} áudios? Isso consome créditos da sua conta.`)) return;
 
   let pasta=null;
-  const modoSaida=$('saida').value;
+  const modoSaida=window.App&&$('usarAnki').checked?'anki':$('saida').value;
   if(modoSaida==='pasta'){ pasta=await obterPasta(); if(!pasta) return; }
 
   salvar(); parar=false; executando=true; await manterAcordado(true);
@@ -599,7 +834,12 @@ async function iniciar(){
         }
         let nome=nomeArq(i,plano.length,frase,voz.name,ext,stamp);
         let dados=null;
-        if(pasta){
+        if(modoSaida==='anki'){
+          const d=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(blob);});
+          const res=App.cartao(frase.replace(/\[[^\]]*\]/g,'').trim(),nome,d,blob.type.split(';')[0]||'audio/mpeg',$('ankiTipo').value.trim(),$('ankiBaralho').value.trim(),$('ankiExistente').checked);
+          if(!res.startsWith('ok:')) throw new Error(res);
+          nome=res.slice(3);
+        } else if(pasta){
           nome=await nomeLivre(nome);
           const fh=await pasta.getFileHandle(nome,{create:true});
           const w=await fh.createWritable(); await w.write(blob); await w.close();
@@ -687,6 +927,9 @@ if(window.App){
  Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>App.ler(),writeText:async t=>App.copiar(t),addEventListener(){}}});
  window.receber=t=>{const a=$('frases');a.value=(a.value.trim()?a.value.replace(/\s+$/,'')+'\n':'')+t.trim()+'\n';atualizar();};
  atualizarBtnPasta();
+ $('btnIniciar').insertAdjacentHTML('beforebegin',`<div style="margin:10px 0"><label><input type="checkbox" id="usarAnki" onchange="if(this.checked)App.pedir()"> Criar cartões no AnkiDroid</label><input type="text" id="ankiTipo" placeholder="Tipo de nota"><input type="text" id="ankiBaralho" placeholder="Baralho"><label><input type="checkbox" id="ankiExistente" checked> Se a frase já tiver cartão, só preencher o Audio</label></div>`);
+ for(const [id,pad] of [['ankiTipo','_Basic'],['ankiBaralho','English']]){const c=$(id);c.value=localStorage.getItem(id)||pad;c.oninput=()=>localStorage.setItem(id,c.value);}
+ const u=$('usarAnki');u.checked=localStorage.getItem('usarAnki')==='1';u.addEventListener('change',()=>localStorage.setItem('usarAnki',u.checked?'1':'0'));
 }
 </script>
 </body>
