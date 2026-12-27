@@ -476,7 +476,10 @@ document.addEventListener('DOMContentLoaded', () => {
  $('frases').insertAdjacentHTML('beforebegin',`<div style="margin:8px 0"><label><input type="checkbox" id="autoCopia"> Capturar ao copiar</label> <button type="button" class="btn-sm" onclick="limparFrases()">🗑 Limpar todas</button></div>`);
  const ac=$('autoCopia');ac.checked=localStorage.getItem('autoCopia')!=='0';ac.onchange=()=>localStorage.setItem('autoCopia',ac.checked?'1':'0');
  window.limparFrases=()=>{if(confirm('Apagar todas as frases?')){$('frases').value='';salvar();atualizar();}};
+ window.manterAcordado=async on=>App.lote(on);
+ new MutationObserver(()=>App.progresso($('progTxt').textContent)).observe($('progTxt'),{childList:true});
  window.capturar=t=>{t=t.replace(/\s+/g,' ').trim();if(!ac.checked||!t||/^(sk_|https?:)|\[sound:/.test(t)||t.length>2000||$('frases').value.split('\n').some(l=>l.trim()===t))return false;receber(t);salvar();return true;};
+ App.pronto();
     { const mo=localStorage.getItem('lote_modelo'); if(mo && [...$('modelo').options].some(o=>o.value===mo)) $('modelo').value=mo; }
     $('frases').value = localStorage.getItem('lote_frases') || '';
     $('tsvTipo').value = localStorage.getItem('lote_tsvTipo') || '';
