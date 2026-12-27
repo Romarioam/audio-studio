@@ -127,7 +127,7 @@ jobs:
                       }
                   });
                   w.setWebViewClient(new WebViewClient() {
-                      public void onPageFinished(WebView v, String u) { pronta = true; entregar(); }
+                      public void onPageFinished(WebView v, String u) { pronta = true; entregar(); copiado(); }
                   });
                   w.addJavascriptInterface(new Ponte(), "App");
                   try (InputStream in = getAssets().open("index.html")) {
@@ -137,6 +137,24 @@ jobs:
                       w.loadDataWithBaseURL("https://audio.app/", o.toString("UTF-8"), "text/html", "UTF-8", null);
                   } catch (IOException e) { throw new RuntimeException(e); }
                   receber(getIntent());
+                  getSystemService(ClipboardManager.class).addPrimaryClipChangedListener(() -> copiado());
+              }
+
+              public void onWindowFocusChanged(boolean foco) {
+                  super.onWindowFocusChanged(foco);
+                  if (foco) copiado();
+              }
+
+              void copiado() {
+                  if (!pronta || !hasWindowFocus()) return;
+                  ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+                  if (c == null || c.getItemCount() == 0) return;
+                  CharSequence t = c.getItemAt(0).coerceToText(this);
+                  if (t == null || t.toString().equals(p.getString("ultimo", ""))) return;
+                  p.edit().putString("ultimo", t.toString()).apply();
+                  w.evaluateJavascript("capturar(" + JSONObject.quote(t.toString()) + ")", r -> {
+                      if ("true".equals(r)) android.widget.Toast.makeText(this, "Frase adicionada", android.widget.Toast.LENGTH_SHORT).show();
+                  });
               }
 
               protected void onNewIntent(Intent i) { super.onNewIntent(i); receber(i); }
