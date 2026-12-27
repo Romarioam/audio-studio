@@ -473,6 +473,10 @@ document.addEventListener('DOMContentLoaded', () => {
   try {
     $('apiKey').value = localStorage.getItem('lote_key') || '';
     atualizarBtnPasta();
+ $('frases').insertAdjacentHTML('beforebegin',`<div style="margin:8px 0"><label><input type="checkbox" id="autoCopia"> Capturar ao copiar</label> <button type="button" class="btn-sm" onclick="limparFrases()">🗑 Limpar todas</button></div>`);
+ const ac=$('autoCopia');ac.checked=localStorage.getItem('autoCopia')!=='0';ac.onchange=()=>localStorage.setItem('autoCopia',ac.checked?'1':'0');
+ window.limparFrases=()=>{if(confirm('Apagar todas as frases?')){$('frases').value='';salvar();atualizar();}};
+ window.capturar=t=>{t=t.replace(/\s+/g,' ').trim();if(!ac.checked||!t||/^(sk_|https?:)|\[sound:/.test(t)||t.length>2000||$('frases').value.split('\n').some(l=>l.trim()===t))return false;receber(t);salvar();return true;};
     { const mo=localStorage.getItem('lote_modelo'); if(mo && [...$('modelo').options].some(o=>o.value===mo)) $('modelo').value=mo; }
     $('frases').value = localStorage.getItem('lote_frases') || '';
     $('tsvTipo').value = localStorage.getItem('lote_tsvTipo') || '';
@@ -872,6 +876,11 @@ async function iniciar(){
     try{ const fh=await pasta.getFileHandle(await nomeLivre(`lista_${stamp}.txt`),{create:true}); const w=await fh.createWritable(); await w.write(tsvBytes); await w.close(); }catch(e){}
   }
 
+  // tira da caixa só o que foi gerado sem falha
+  const ruins=new Set(plano.filter((p,i)=>!out[i]).map(p=>p.frase.trim()));
+  const feitas=new Set(plano.map(p=>p.frase.trim()).filter(f=>!ruins.has(f)));
+  $('frases').value=$('frases').value.split('\n').filter(l=>!feitas.has(l.trim())).join('\n');
+  salvar(); atualizar();
   $('progTxt').textContent=`Concluído: ${feitos} gerados, ${falhas} falhas.`;
   renderResultados();
   executando=false; await manterAcordado(false);
