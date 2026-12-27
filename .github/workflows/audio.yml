@@ -35,6 +35,10 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.WAKE_LOCK"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
             <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE"/>
             <queries><package android:name="com.ichi2.anki"/></queries>
             <application android:label="Audio Studio" android:icon="@drawable/icone" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
@@ -44,6 +48,9 @@ jobs:
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
                 </intent-filter>
+              </activity>
+              <activity android:name=".Captura" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true"
+                  android:theme="@android:style/Theme.Translucent.NoTitleBar">
                 <intent-filter>
                   <action android:name="android.intent.action.SEND"/>
                   <category android:name="android.intent.category.DEFAULT"/>
@@ -55,6 +62,7 @@ jobs:
                   <data android:mimeType="text/plain"/>
                 </intent-filter>
               </activity>
+              <service android:name=".Servico" android:exported="false" android:foregroundServiceType="dataSync"/>
               <provider android:name=".Midia" android:authorities="app.audio.midia"
                   android:exported="false" android:grantUriPermissions="true"/>
             </application>
@@ -84,6 +92,80 @@ jobs:
           }
           EOF
 
+          cat > app/src/main/java/app/audio/Servico.java <<'EOF'
+          package app.audio;
+          import android.app.*;
+          import android.content.*;
+          import android.os.*;
+
+          public class Servico extends Service {
+              PowerManager.WakeLock trava;
+
+              static Notification nota(Context c, String titulo, String texto, boolean fixa) {
+                  NotificationManager m = c.getSystemService(NotificationManager.class);
+                  m.createNotificationChannel(new NotificationChannel("a", "Audio Studio", NotificationManager.IMPORTANCE_LOW));
+                  PendingIntent abrir = PendingIntent.getActivity(c, 0, new Intent(c, Main.class), PendingIntent.FLAG_IMMUTABLE);
+                  PendingIntent cap = PendingIntent.getActivity(c, 1, new Intent(c, Captura.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE);
+                  return new Notification.Builder(c, "a").setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                      .setContentTitle(titulo).setContentText(texto).setContentIntent(abrir)
+                      .setOngoing(fixa).setOnlyAlertOnce(true)
+                      .addAction(new Notification.Action.Builder(null, "Capturar copiado", cap).build()).build();
+              }
+
+              public int onStartCommand(Intent i, int f, int id) {
+                  startForeground(2, nota(this, "Gerando áudios", "Iniciando…", true));
+                  if (trava == null) {
+                      trava = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "audio:lote");
+                      trava.acquire(3600000);
+                  }
+                  return START_NOT_STICKY;
+              }
+              public void onDestroy() { if (trava != null && trava.isHeld()) trava.release(); }
+              public IBinder onBind(Intent i) { return null; }
+          }
+          EOF
+          cat > app/src/main/java/app/audio/Captura.java <<'EOF'
+          package app.audio;
+          import android.app.*;
+          import android.content.*;
+          import android.os.Bundle;
+          import org.json.JSONArray;
+
+          public class Captura extends Activity {
+              boolean feito;
+
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  CharSequence t = getIntent().getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+                  if (t == null) t = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
+                  if (t != null) guardar(t.toString());
+              }
+
+              public void onWindowFocusChanged(boolean foco) {
+                  if (!foco || feito) return;
+                  ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+                  CharSequence t = c == null || c.getItemCount() == 0 ? null : c.getItemAt(0).coerceToText(this);
+                  guardar(t == null ? "" : t.toString());
+              }
+
+              void guardar(String t) {
+                  feito = true;
+                  t = t.trim();
+                  if (!t.isEmpty() && !t.startsWith("sk_")) {
+                      SharedPreferences p = getSharedPreferences("d", 0);
+                      try {
+                          JSONArray fila = new JSONArray(p.getString("fila", "[]"));
+                          fila.put(t.replaceAll("\\s+", " "));
+                          p.edit().putString("fila", fila.toString()).putString("ultimo", t).apply();
+                      } catch (Exception e) {}
+                      getSystemService(NotificationManager.class).notify(1, Servico.nota(this, "Frase capturada", t, true));
+                      if (Main.ativo != null) Main.ativo.entregar();
+                  }
+                  finish();
+              }
+          }
+          EOF
+
           cat > app/src/main/java/app/audio/Main.java <<'EOF'
           package app.audio;
           import android.app.Activity;
@@ -103,13 +185,19 @@ jobs:
               WebView w;
               SharedPreferences p;
               boolean pronta;
+              static Main ativo;
               ValueCallback<Uri[]> escolha;
               final List<String> fila = new ArrayList<>();
 
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
                   p = getSharedPreferences("d", 0);
-                  w = new WebView(this);
+                  ativo = this;
+                  if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 4);
+                  w = new WebView(this) {
+                      protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(android.view.View.VISIBLE); }
+                  };
+                  w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
                   w.setFitsSystemWindows(true);
                   setContentView(w);
                   WebSettings s = w.getSettings();
@@ -127,7 +215,7 @@ jobs:
                       }
                   });
                   w.setWebViewClient(new WebViewClient() {
-                      public void onPageFinished(WebView v, String u) { pronta = true; entregar(); copiado(); }
+                      public void onPageFinished(WebView v, String u) { }
                   });
                   w.addJavascriptInterface(new Ponte(), "App");
                   try (InputStream in = getAssets().open("index.html")) {
@@ -142,7 +230,7 @@ jobs:
 
               public void onWindowFocusChanged(boolean foco) {
                   super.onWindowFocusChanged(foco);
-                  if (foco) copiado();
+                  if (foco) { entregar(); copiado(); }
               }
 
               void copiado() {
@@ -165,9 +253,20 @@ jobs:
                   if (t != null) { fila.add(t.toString()); entregar(); }
               }
 
+              protected void onDestroy() {
+                  ativo = null;
+                  stopService(new Intent(this, Servico.class));
+                  super.onDestroy();
+              }
+
               void entregar() {
                   if (!pronta) return;
-                  for (String t : fila) w.evaluateJavascript("receber(" + JSONObject.quote(t) + ")", null);
+                  try {
+                      org.json.JSONArray q = new org.json.JSONArray(p.getString("fila", "[]"));
+                      for (int k = 0; k < q.length(); k++) fila.add(q.getString(k));
+                      p.edit().remove("fila").apply();
+                  } catch (Exception e) {}
+                  for (String t : fila) w.evaluateJavascript("receber(" + JSONObject.quote(t) + ");salvar()", null);
                   fila.clear();
               }
 
@@ -214,6 +313,18 @@ jobs:
               }
 
               class Ponte {
+                  @JavascriptInterface public void pronto() {
+                      getSystemService(android.app.NotificationManager.class).notify(1, Servico.nota(Main.this, "Audio Studio", "Copiou? Toque em Capturar copiado", true));
+                      runOnUiThread(() -> { pronta = true; entregar(); copiado(); });
+                  }
+                  @JavascriptInterface public void lote(boolean on) {
+                      Intent s = new Intent(Main.this, Servico.class);
+                      if (on) startForegroundService(s); else stopService(s);
+                  }
+                  @JavascriptInterface public void progresso(String t) {
+                      getSystemService(android.app.NotificationManager.class)
+                          .notify(t.startsWith("Concluído") ? 3 : 2, Servico.nota(Main.this, "Audio Studio", t, !t.startsWith("Concluído")));
+                  }
                   final String ANKI = "content://com.ichi2.anki.flashcards/";
 
                   @JavascriptInterface public void pedir() {
