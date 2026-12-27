@@ -26,11 +26,17 @@ jobs:
               namespace 'app.audio'
               compileSdk 35
               defaultConfig { applicationId 'app.audio'; minSdk 29; targetSdk 34; versionCode 1; versionName '1.0' }
+              signingConfigs { debug {
+                  storeFile file('fixa.keystore'); storePassword 'android'
+                  keyAlias 'androiddebugkey'; keyPassword 'android'
+              } }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE"/>
+            <queries><package android:name="com.ichi2.anki"/></queries>
             <application android:label="Audio Studio" android:icon="@drawable/icone" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
               <activity android:name=".Main" android:exported="true" android:launchMode="singleTask"
                   android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize">
@@ -49,9 +55,35 @@ jobs:
                   <data android:mimeType="text/plain"/>
                 </intent-filter>
               </activity>
+              <provider android:name=".Midia" android:authorities="app.audio.midia"
+                  android:exported="false" android:grantUriPermissions="true"/>
             </application>
           </manifest>
           EOF
+          cat > app/src/main/java/app/audio/Midia.java <<'EOF'
+          package app.audio;
+          import android.content.*;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.ParcelFileDescriptor;
+          import java.io.*;
+
+          public class Midia extends ContentProvider {
+              public boolean onCreate() { return true; }
+              public String getType(Uri u) {
+                  String n = u.getLastPathSegment();
+                  return n.endsWith(".webm") ? "audio/webm" : n.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg";
+              }
+              public ParcelFileDescriptor openFile(Uri u, String m) throws FileNotFoundException {
+                  return ParcelFileDescriptor.open(new File(getContext().getCacheDir(), u.getLastPathSegment()), ParcelFileDescriptor.MODE_READ_ONLY);
+              }
+              public Cursor query(Uri u, String[] a, String b, String[] c, String d) { return null; }
+              public Uri insert(Uri u, ContentValues v) { return null; }
+              public int delete(Uri u, String a, String[] b) { return 0; }
+              public int update(Uri u, ContentValues v, String a, String[] b) { return 0; }
+          }
+          EOF
+
           cat > app/src/main/java/app/audio/Main.java <<'EOF'
           package app.audio;
           import android.app.Activity;
@@ -71,6 +103,7 @@ jobs:
               WebView w;
               SharedPreferences p;
               boolean pronta;
+              ValueCallback<Uri[]> escolha;
               final List<String> fila = new ArrayList<>();
 
               protected void onCreate(Bundle b) {
@@ -84,7 +117,15 @@ jobs:
                   s.setDomStorageEnabled(true);
                   s.setDatabaseEnabled(true);
                   s.setMediaPlaybackRequiresUserGesture(false);
-                  w.setWebChromeClient(new WebChromeClient());
+                  w.setWebChromeClient(new WebChromeClient() {
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams fp) {
+                          if (escolha != null) escolha.onReceiveValue(null);
+                          escolha = cb;
+                          Intent i = fp.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                          startActivityForResult(i, 3);
+                          return true;
+                      }
+                  });
                   w.setWebViewClient(new WebViewClient() {
                       public void onPageFinished(WebView v, String u) { pronta = true; entregar(); }
                   });
@@ -113,6 +154,19 @@ jobs:
               }
 
               protected void onActivityResult(int req, int res, Intent d) {
+                  if (req == 3) {
+                      Uri[] us = null;
+                      if (res == RESULT_OK && d != null) {
+                          ClipData c = d.getClipData();
+                          if (c != null) {
+                              us = new Uri[c.getItemCount()];
+                              for (int i = 0; i < us.length; i++) us[i] = c.getItemAt(i).getUri();
+                          } else if (d.getData() != null) us = new Uri[]{d.getData()};
+                      }
+                      if (escolha != null) escolha.onReceiveValue(us);
+                      escolha = null;
+                      return;
+                  }
                   if (res != RESULT_OK || d == null) return;
                   Uri u = d.getData();
                   getContentResolver().takePersistableUriPermission(u,
@@ -142,6 +196,75 @@ jobs:
               }
 
               class Ponte {
+                  final String ANKI = "content://com.ichi2.anki.flashcards/";
+
+                  @JavascriptInterface public void pedir() {
+                      requestPermissions(new String[]{"com.ichi2.anki.permission.READ_WRITE_DATABASE"}, 2);
+                  }
+                  long id(String tabela, String colId, String colNome, String nome, String[] campos) {
+                      try (Cursor c = getContentResolver().query(Uri.parse(ANKI + tabela), null, null, null, null)) {
+                          while (c.moveToNext())
+                              if (nome.equals(c.getString(c.getColumnIndexOrThrow(colNome)))) {
+                                  if (campos != null) campos[0] = c.getString(c.getColumnIndexOrThrow("field_names"));
+                                  return c.getLong(c.getColumnIndexOrThrow(colId));
+                              }
+                      }
+                      throw new RuntimeException("Não encontrado no AnkiDroid: " + nome);
+                  }
+                  String limpo(String t) { return t.replace('\u00a0', ' ').replaceAll("\\s+", " ").trim(); }
+                  @JavascriptInterface public String cartao(String frase, String nome, String dados, String mime, String tipo, String baralho, boolean existente) {
+                      File f = new File(getCacheDir(), nome);
+                      try {
+                          ContentResolver r = getContentResolver();
+                          String[] campos = new String[1];
+                          long modelo = id("models", "_id", "name", tipo, campos);
+                          long deck = id("decks", "deck_id", "deck_name", baralho, null);
+                          List<String> nomes = Arrays.asList(campos[0].split("\u001f"));
+                          int frente = nomes.indexOf("Front"), som = nomes.indexOf("Audio");
+                          if (frente < 0 || som < 0) return "O tipo precisa dos campos Front e Audio";
+                          try (OutputStream o = new FileOutputStream(f)) { o.write(Base64.decode(dados, Base64.DEFAULT)); }
+                          Uri u = Uri.parse("content://app.audio.midia/" + Uri.encode(nome));
+                          grantUriPermission("com.ichi2.anki", u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          ContentValues m = new ContentValues();
+                          m.put("file_uri", u.toString());
+                          m.put("preferred_name", nome.substring(0, nome.lastIndexOf('.')));
+                          Uri salvo = r.insert(Uri.parse(ANKI + "media"), m);
+                          if (salvo == null) return "O AnkiDroid recusou o áudio";
+                          String arquivo = salvo.getLastPathSegment();
+                          if (existente) {
+                              try (Cursor c = r.query(Uri.parse(ANKI + "notes_v2"), null, "mid=" + modelo, null, null)) {
+                                  while (c.moveToNext()) {
+                                      String[] v = c.getString(c.getColumnIndexOrThrow("flds")).split("\u001f", -1);
+                                      if (!limpo(android.text.Html.fromHtml(v[frente], 0).toString()).equals(limpo(frase))) continue;
+                                      v[som] = v[som] + "[sound:" + arquivo + "]";
+                                      ContentValues n = new ContentValues();
+                                      n.put("flds", String.join("\u001f", v));
+                                      Uri nota = Uri.parse(ANKI + "notes/" + c.getLong(c.getColumnIndexOrThrow("_id")));
+                                      return r.update(nota, n, null, null) > 0 ? "ok:" + arquivo : "Não atualizou a nota";
+                                  }
+                              }
+                          }
+                          String[] valores = new String[nomes.size()];
+                          Arrays.fill(valores, "");
+                          valores[frente] = android.text.TextUtils.htmlEncode(frase);
+                          valores[som] = "[sound:" + arquivo + "]";
+                          ContentValues n = new ContentValues();
+                          n.put("mid", modelo);
+                          n.put("flds", String.join("\u001f", valores));
+                          Uri nota = r.insert(Uri.parse(ANKI + "notes"), n);
+                          if (nota == null) return "O AnkiDroid não criou a nota";
+                          Uri cartoes = Uri.withAppendedPath(nota, "cards");
+                          try (Cursor c = r.query(cartoes, null, null, null, null)) {
+                              while (c.moveToNext()) {
+                                  ContentValues d = new ContentValues();
+                                  d.put("deck_id", deck);
+                                  r.update(Uri.withAppendedPath(cartoes, c.getString(c.getColumnIndexOrThrow("ord"))), d, null, null);
+                              }
+                          }
+                          return "ok:" + arquivo;
+                      } catch (Exception e) { return String.valueOf(e.getMessage()); }
+                      finally { f.delete(); }
+                  }
                   @JavascriptInterface public String pasta() {
                       Uri t = arvore();
                       if (t == null) return "";
@@ -184,6 +307,12 @@ jobs:
               }
           }
           EOF
+      - name: Assinatura fixa
+        env:
+          KEY: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          test -n "$KEY" || { echo "Falta o segredo KEYSTORE_B64"; exit 1; }
+          echo "$KEY" | base64 -d > app/fixa.keystore
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
